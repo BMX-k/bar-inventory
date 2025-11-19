@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Barmetrix Batch Cocktail Calculator</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script type="text/babel">
+        const { useState, useMemo } = React;
+        
+        // Lucide React icons as inline SVGs
+        const Plus = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>;
+        const Trash2 = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>;
+        const Calculator = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/><line x1="8" y1="18" x2="16" y2="18"/></svg>;
+        const Download = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>;
+        const AlertCircle = () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>;
+        
+        function BarmetrixCocktailCalculator() {
+          const [cocktailName, setCocktailName] = useState('');
+          const [baseServings, setBaseServings] = useState('1');
+          const [targetServings, setTargetServings] = useState('');
+          const [style, setStyle] = useState('shaken');
+          const [customDilution, setCustomDilution] = useState('20');
+          const [ingredients, setIngredients] = useState([
+            { name: '', volume: '', unit: 'oz', abv: '', costPerBottle: '', bottleSize: '750', bottleSizeUnit: 'ml' }
+          ]);
+
+          const units = ['oz', 'ml', 'cl', 'dash', 'barspoon', 'tsp', 'tbsp'];
+          const bottleSizeUnits = ['ml', 'L', 'oz'];
+
+          const stylePresets = {
+            shaken: { label: 'Shaken', dilution: 21.5, range: '18-25%' },
+            stirred: { label: 'Stirred', dilution: 12.5, range: '10-15%' },
+            built: { label: 'Built', dilution: 2.5, range: '0-5%' },
+            custom: { label: 'Custom', dilution: parseFloat(customDilution) || 0, range: 'Custom' }
+          };
+
+          const abvPresets = {
+            'vodka': 40, 'gin': 40, 'rum': 40, 'tequila': 40, 'whiskey': 40, 'bourbon': 40,
+            'triple sec': 40, 'cointreau': 40, 'campari': 24, 'aperol': 11, 'vermouth': 16,
+            'amaretto': 28, 'kahlua': 20, 'baileys': 17, 'st germain': 20
+          };
+
+          const addIngredient = () => {
+            setIngredients([...ingredients, { name: '', volume: '', unit: 'oz', abv: '', costPerBottle: '', bottleSize: '750', bottleSizeUnit: 'ml' }]);
+          };
+
+          const removeIngredient = (index) => {
+            if (ingredients.length > 1) {
+              setIngredients(ingredients.filter((_, i) => i !== index));
+            }
+          };
+
+          const updateIngredient = (index, field, value) => {
+            const updated = [...ingredients];
+            updated[index][field] = value;
+            
+            if (field === 'name') {
+              const lowerName = value.toLowerCase();
+              for (const [key, abv] of Object.entries(abvPresets)) {
+                if (lowerName.includes(key)) {
+                  updated[index].abv = abv.toString();
+                  break;
+                }
+              }
+            }
+            
+            setIngredients(updated);
+          };
+
+          const convertToOz = (amount, unit) => {
+            const conversions = {
+              'oz': 1, 'ml': 0.033814, 'cl': 0.33814, 'dash': 0.03125,
+              'barspoon': 0.166667, 'tsp': 0.166667, 'tbsp': 0.5
+            };
+            return amount * (conversions[unit] || 1);
+          };
+
+          const convertToMl = (amount, unit) => {
+            return convertToOz(amount, unit) * 29.5735;
+          };
+
+          const convertBottleSizeToMl = (size, unit) => {
+            const conversions = { 'ml': 1, 'L': 1000, 'oz': 29.5735 };
+            return size * (conversions[unit] || 1);
+          };
+
+          const results = useMemo(() => {
+            const validIngredients = ingredients.filter(ing => 
+              ing.name && ing.volume && !isNaN(parseFloat(ing.volume))
+            );
+            
+            if (validIngredients.length === 0 || !targetServings || !baseServings) return null;
+
+            const base = parseFloat(baseServings);
+            const target = parseFloat(targetServings);
+            const multiplier = target / base;
+
+            let totalBaseOz = 0;
+            let totalAlcoholMl = 0;
+            let totalCost = 0;
+
+            const scaledIngredients = validIngredients.map(ing => {
+              const baseOz = convertToOz(parseFloat(ing.volume), ing.unit);
+              const baseMl = convertToMl(parseFloat(ing.volume), ing.unit);
+              const scaledOz = baseOz * multiplier;
+              const scaledMl = baseMl * multiplier;
+              
+              totalBaseOz += baseOz;
+
+              const abv = parseFloat(ing.abv) || 0;
+              const alcoholMl = scaledMl * (abv / 100);
+              totalAlcoholMl += alcoholMl;
+
+              let costPerOz = 0;
+              let bottlesNeeded = 0;
+              if (ing.costPerBottle && ing.bottleSize) {
+                const bottleMl = convertBottleSizeToMl(parseFloat(ing.bottleSize), ing.bottleSizeUnit);
+                const costPerMl = parseFloat(ing.costPerBottle) / bottleMl;
+                costPerOz = costPerMl * 29.5735;
+                totalCost += scaledOz * costPerOz;
+                bottlesNeeded = Math.ceil(scaledMl / bottleMl);
+              }
+
+              return {
+                name: ing.name,
+                original: `${ing.volume} ${ing.unit}`,
+                scaledOz: scaledOz.toFixed(2),
+                scaledMl: scaledMl.toFixed(0),
+                abv: abv,
+                costPerOz: costPerOz,
+                bottlesNeeded: bottlesNeeded
+              };
+            });
+
+            const dilutionPercent = style === 'custom' ? parseFloat(customDilution) || 0 : stylePresets[style].dilution;
+            const totalScaledOz = totalBaseOz * multiplier;
+            const totalScaledMl = totalScaledOz * 29.5735;
+            const dilutionMl = totalScaledMl * (dilutionPercent / 100);
+            const finalVolumeMl = totalScaledMl + dilutionMl;
+            const finalVolumeOz = finalVolumeMl / 29.5735;
+
+            const finalABV = (totalAlcoholMl / finalVolumeMl) * 100;
+            const mlAlcoholPerServing = totalAlcoholMl / target;
+            const standardDrinksPerServing = (mlAlcoholPerServing * 0.789) / 14;
+
+            const costPerDrink = totalCost / target;
+            const batchCost = totalCost;
+
+            return {
+              ingredients: scaledIngredients,
+              multiplier: multiplier.toFixed(1),
+              servings: target,
+              totalVolumeMl: finalVolumeMl.toFixed(0),
+              totalVolumeOz: finalVolumeOz.toFixed(1),
+              totalVolumeLiters: (finalVolumeMl / 1000).toFixed(2),
+              dilutionMl: dilutionMl.toFixed(0),
+              dilutionOz: (dilutionMl / 29.5735).toFixed(1),
+              dilutionPercent: dilutionPercent.toFixed(1),
+              finalABV: finalABV.toFixed(1),
+              standardDrinks: standardDrinksPerServing.toFixed(2),
+              costPerDrink: costPerDrink.toFixed(2),
+              batchCost: batchCost.toFixed(2),
+              styleRange: stylePresets[style].range
+            };
+          }, [ingredients, targetServings, baseServings, style, customDilution]);
+
+          return (
+            <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 py-8 px-4">
+              <div className="max-w-6xl mx-auto">
+                <div className="bg-white rounded-t-2xl shadow-lg p-6 border-b-4" style={{ borderColor: '#F77D0D' }}>
+                  <div className="flex items-center justify-between flex-wrap gap-4">
+                    <div>
+                      <h1 className="text-3xl md:text-4xl font-bold" style={{ color: '#F77D0D' }}>
+                        BARMETRIX
+                      </h1>
+                      <p className="text-gray-600 text-sm mt-1">Batch Cocktail Calculator</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs text-gray-500">Maximizing Profits in the</p>
+                      <p className="text-xs text-gray-500">Hospitality Industry</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white shadow-lg p-6 md:p-8">
+                  <div className="grid md:grid-cols-3 gap-4 mb-6">
+                    <div className="md:col-span-2">
+                      <label className="block text-sm font-semibold text-gray-700 mb-2">
+                        Cocktail Name
+                      </label>
+                      <input
+                        type="text"
+                        value={cocktailName}
+                        onChange={(e) => setCocktailName(e.target.value)}
+                        placeholder="e.g., Margarita, Old Fashioned"
+                        className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-orange-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-2">
+                        Style
+                      </label>
+                      <select
+                        value={style}
+                        onChange={(e) => setStyle(e.target.value)}
+                        className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-orange-500 focus:outline-none"
+                      >
+                        <option value="shaken">Shaken (18-25%)</option>
+                        <option value="stirred">Stirred (10-15%)</option>
+                        <option value="built">Built (0-5%)</option>
+                        <option value="custom">Custom Dilution</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {style === 'custom' && (
+                    <div className="mb-6">
+                      <label className="block text-sm font-semibold text-gray-700 mb-2">
+                        Custom Dilution %
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        value={customDilution}
+                        onChange={(e) => setCustomDilution(e.target.value)}
+                        className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-orange-500 focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid md:grid-cols-2 gap-4 mb-6">
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-2">
+                        Base Servings (Recipe Size)
+                      </label>
+                      <input
+                        type="number"
+                        step="1"
+                        value={baseServings}
+                        onChange={(e) => setBaseServings(e.target.value)}
+                        className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-orange-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-2">
+                        Target Servings (Batch Size)
+                      </label>
+                      <input
+                        type="number"
+                        step="1"
+                        value={targetServings}
+                        onChange={(e) => setTargetServings(e.target.value)}
+                        placeholder="e.g., 50, 100"
+                        className="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:border-orange-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mb-6">
+                    <label className="block text-sm font-semibold text-gray-700 mb-3">
+                      Ingredients
+                    </label>
+                    <div className="space-y-3">
+                      {ingredients.map((ing, index) => (
+                        <div key={index} className="bg-gray-50 p-4 rounded-lg">
+                          <div className="grid grid-cols-12 gap-2 mb-2">
+                            <input
+                              type="text"
+                              value={ing.name}
+                              onChange={(e) => updateIngredient(index, 'name', e.target.value)}
+                              placeholder="Ingredient name"
+                              className="col-span-12 md:col-span-4 px-3 py-2 border-2 border-gray-200 rounded focus:border-orange-500 focus:outline-none"
+                            />
+                            <input
+                              type="number"
+                              step="0.25"
+                              value={ing.volume}
+                              onChange={(e) => updateIngredient(index, 'volume', e.target.value)}
+                              placeholder="Volume"
+                              className="col-span-4 md:col-span-2 px-3 py-2 border-2 border-gray-200 rounded focus:border-orange-500 focus:outline-none"
+                            />
+                            <select
+                              value={ing.unit}
+                              onChange={(e) => updateIngredient(index, 'unit', e.target.value)}
+                              className="col-span-4 md:col-span-2 px-2 py-2 border-2 border-gray-200 rounded focus:border-orange-500 focus:outline-none text-sm"
+                            >
+                              {units.map(unit => (
+                                <option key={unit} value={unit}>{unit}</option>
+                              ))}
+                            </select>
+                            <input
+                              type="number"
+                              step="0.1"
+                              value={ing.abv}
+                              onChange={(e) => updateIngredient(index, 'abv', e.target.value)}
+                              placeholder="ABV %"
+                              className="col-span-4 md:col-span-2 px-3 py-2 border-2 border-gray-200 rounded focus:border-orange-500 focus:outline-none"
+                            />
+                            {ingredients.length > 1 && (
+                              <button
+                                onClick={() => removeIngredient(index)}
+                                className="col-span-12 md:col-span-2 px-3 py-2 bg-red-500 text-white rounded hover:bg-red-600 transition-colors flex items-center justify-center"
+                              >
+                                <Trash2 />
+                              </button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-12 gap-2">
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={ing.costPerBottle}
+                              onChange={(e) => updateIngredient(index, 'costPerBottle', e.target.value)}
+                              placeholder="Cost/bottle ($)"
+                              className="col-span-6 md:col-span-3 px-3 py-2 border-2 border-gray-200 rounded focus:border-orange-500 focus:outline-none text-sm"
+                            />
+                            <input
+                              type="number"
+                              step="1"
+                              value={ing.bottleSize}
+                              onChange={(e) => updateIngredient(index, 'bottleSize', e.target.value)}
+                              placeholder="Bottle size"
+                              className="col-span-3 md:col-span-2 px-3 py-2 border-2 border-gray-200 rounded focus:border-orange-500 focus:outline-none text-sm"
+                            />
+                            <select
+                              value={ing.bottleSizeUnit}
+                              onChange={(e) => updateIngredient(index, 'bottleSizeUnit', e.target.value)}
+                              className="col-span-3 md:col-span-2 px-2 py-2 border-2 border-gray-200 rounded focus:border-orange-500 focus:outline-none text-sm"
+                            >
+                              {bottleSizeUnits.map(unit => (
+                                <option key={unit} value={unit}>{unit}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      onClick={addIngredient}
+                      className="mt-3 flex items-center gap-2 px-4 py-2 text-white rounded-lg hover:opacity-90 transition-colors"
+                      style={{ backgroundColor: '#F77D0D' }}
+                    >
+                      <Plus />
+                      Add Ingredient
+                    </button>
+                  </div>
+
+                  <button
+                    onClick={() => {}}
+                    className="w-full flex items-center justify-center gap-2 px-6 py-4 text-white font-bold rounded-lg shadow-lg transition-all hover:opacity-90"
+                    style={{ background: 'linear-gradient(135deg, #F77D0D 0%, #F7941D 100%)' }}
+                  >
+                    <Calculator />
+                    Calculate Batch
+                  </button>
+
+                  {results && (
+                    <div className="mt-8 border-t-4 pt-8" style={{ borderColor: '#F77D0D' }}>
+                      <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
+                        <h2 className="text-2xl font-bold" style={{ color: '#272C57' }}>
+                          {cocktailName || 'Your Cocktail'} - Batch Results
+                        </h2>
+                        <button className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+                          <Download />
+                          Download Full Calculator
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                        <div className="bg-gradient-to-br from-blue-50 to-blue-100 p-4 rounded-lg border-2 border-blue-200">
+                          <p className="text-xs text-blue-600 font-semibold mb-1">SERVINGS</p>
+                          <p className="text-2xl font-bold text-blue-900">{results.servings}</p>
+                        </div>
+                        <div className="bg-gradient-to-br from-purple-50 to-purple-100 p-4 rounded-lg border-2 border-purple-200">
+                          <p className="text-xs text-purple-600 font-semibold mb-1">TOTAL VOLUME</p>
+                          <p className="text-2xl font-bold text-purple-900">{results.totalVolumeLiters}L</p>
+                          <p className="text-xs text-purple-600">({results.totalVolumeMl}ml)</p>
+                        </div>
+                        <div className="bg-gradient-to-br from-orange-50 to-orange-100 p-4 rounded-lg border-2 border-orange-200">
+                          <p className="text-xs text-orange-600 font-semibold mb-1">FINAL ABV</p>
+                          <p className="text-2xl font-bold text-orange-900">{results.finalABV}%</p>
+                          <p className="text-xs text-orange-600">{results.standardDrinks} std drinks</p>
+                        </div>
+                        <div className="bg-gradient-to-br from-green-50 to-green-100 p-4 rounded-lg border-2 border-green-200">
+                          <p className="text-xs text-green-600 font-semibold mb-1">COST/DRINK</p>
+                          <p className="text-2xl font-bold text-green-900">${results.costPerDrink}</p>
+                          <p className="text-xs text-green-600">Batch: ${results.batchCost}</p>
+                        </div>
+                      </div>
+
+                      <div className="mb-6">
+                        <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                          Scaled Ingredients
+                          <span className="text-sm font-normal text-gray-500">({results.multiplier}x scale)</span>
+                        </h3>
+                        <div className="space-y-2">
+                          {results.ingredients.map((ing, index) => (
+                            <div key={index} className="bg-white border-2 border-gray-200 p-4 rounded-lg">
+                              <div className="flex justify-between items-start mb-2">
+                                <span className="font-semibold text-gray-800">{ing.name}</span>
+                                <div className="text-right">
+                                  <span className="font-bold" style={{ color: '#F77D0D' }}>
+                                    {ing.scaledOz} oz
+                                  </span>
+                                  <span className="text-gray-500 text-sm ml-2">({ing.scaledMl} ml)</span>
+                                </div>
+                              </div>
+                              <div className="flex justify-between text-sm text-gray-600">
+                                <span>ABV: {ing.abv}%</span>
+                                {ing.bottlesNeeded > 0 && (
+                                  <span className="font-semibold" style={{ color: '#1D5386' }}>
+                                    Pull {ing.bottlesNeeded} bottle{ing.bottlesNeeded !== 1 ? 's' : ''}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="bg-gradient-to-br from-blue-50 to-indigo-50 p-6 rounded-lg border-2 mb-6" style={{ borderColor: '#1B81C3' }}>
+                        <div className="flex items-start gap-3">
+                          <div className="flex-shrink-0 mt-1" style={{ color: '#1B81C3' }}>
+                            <AlertCircle />
+                          </div>
+                          <div>
+                            <h3 className="font-bold text-lg mb-2" style={{ color: '#272C57' }}>
+                              Add {results.dilutionPercent}% Dilution ({stylePresets[style].label})
+                            </h3>
+                            <p className="text-lg font-semibold mb-2" style={{ color: '#1D5386' }}>
+                              + {results.dilutionMl}ml ({results.dilutionOz} oz) water
+                            </p>
+                            <p className="text-sm text-gray-700">
+                              Mix all ingredients, then add water to dilute. Chill thoroughly before service. 
+                              Expected dilution range: {results.styleRange}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="p-6 bg-gradient-to-r from-orange-50 to-yellow-50 rounded-lg border-2" style={{ borderColor: '#F77D0D' }}>
+                        <h3 className="font-bold text-lg mb-2" style={{ color: '#272C57' }}>
+                          Want the Full Spreadsheet Calculator?
+                        </h3>
+                        <p className="text-sm text-gray-700 mb-4">
+                          Get variance tracking, historical batching, inventory integration, and more advanced features in the downloadable Excel/Google Sheets version.
+                        </p>
+                        <button className="px-6 py-3 text-white font-bold rounded-lg shadow-lg hover:opacity-90 transition-all"
+                          style={{ backgroundColor: '#F77D0D' }}>
+                          Download Free Calculator
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white rounded-b-2xl shadow-lg p-4 text-center border-t">
+                  <p className="text-sm text-gray-600">
+                    © 2025 Barmetrix - Maximizing Profits in the Hospitality Industry
+                  </p>
+                </div>
+              </div>
+            </div>
+          );
+        }
+
+        ReactDOM.render(<BarmetrixCocktailCalculator />, document.getElementById('root'));
+    </script>
+</body>
+</html>
